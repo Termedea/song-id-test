@@ -50,4 +50,21 @@ and the rhythm fit is scored instead of just allowed.
 Caveat: the decoys are clean renderings of classical music, not real recordings from the same game,
 so tracks by the same composer would be harder to tell apart.
 
+## Real tracks from the same soundtrack (37 tracks in total)
+
+Nine more Xenoblade Chronicles 2 tracks, mostly calm piano pieces, were added as decoys. Four of them are
+tracks an AI had suggested as candidates: Desolation, Where We Used To Be, Walking with You and
+Elysium in the Dream. The others are The Decision, The Power of Jin, Eryth Sea (Definitive Edition ver.),
+A Place in the Sun and Off-Seer. `rank3.py` ranks all 37 tracks with the stricter matcher.
+
+| Test | The Abandoned City | Best other track | Best other Xenoblade track |
+|---|---|---|---|
+| Careful take | 71% (#1) | 55% (Mozart) | 35% |
+| Natural take | 78% (#1) | 45% (Mozart) | 32% |
+| Natural take, 2 wrong notes | 64% (#1) | 39% | 28% |
+| Natural take, 3 wrong notes | 61% (#1) | 39% | 21% |
+| First 12 notes only | 82% (#1) | 57% (Haydn) | 47% |
+
+The real tracks from the same game turned out to be easier to rule out than the rendered classical decoys.
+
 Recordings and their transcriptions are not stored in this repository.
