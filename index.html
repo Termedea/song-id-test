@@ -125,6 +125,7 @@
 
   <section class="panel">
     <h2>Takes</h2>
+    <p class="hint" style="margin:-4px 0 12px">"Copy for AI" always uses what's in the fields above right now, so you can change them and copy an older take again.</p>
     <div id="takes"><p class="empty">Nothing yet. Play something!</p></div>
   </section>
 </main>
@@ -155,8 +156,14 @@ $("gapLabel").textContent = GAP_MS / 1000;
 function persist() {
   localStorage.setItem(STORE, JSON.stringify({ takes, ctx: readCtx(), sound: $("soundToggle").checked }));
 }
-for (const el of ctxEls) { el.addEventListener("input", persist); el.addEventListener("change", persist); }
-$("clearCtx").addEventListener("click", () => { for (const el of ctxEls) el.value = ""; persist(); toast("Cleared"); });
+function refreshPreviews() {
+  for (const pre of document.querySelectorAll(".take details[open] pre")) {
+    const tk = takes.find(t => t.id === +pre.closest(".take").dataset.id);
+    if (tk) pre.textContent = describe(tk);
+  }
+}
+for (const el of ctxEls) for (const ev of ["input", "change"]) el.addEventListener(ev, () => { persist(); refreshPreviews(); });
+$("clearCtx").addEventListener("click", () => { for (const el of ctxEls) el.value = ""; persist(); refreshPreviews(); toast("Cleared"); });
 $("soundToggle").addEventListener("change", persist);
 
 // ---------- sound ----------
