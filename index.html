@@ -383,15 +383,45 @@ Please:
 }
 
 // ---------- playback of a take ----------
+// Only one take plays at a time. Starting another, or pressing Stop, silences the current one.
+let playback = null;           // { id, bus, oscs, timer }
+function stopPlayback() {
+  if (!playback) return;
+  const ac = audio(), { bus, oscs, timer } = playback;
+  clearTimeout(timer);
+  bus.gain.setValueAtTime(bus.gain.value, ac.currentTime);
+  bus.gain.linearRampToValueAtTime(0, ac.currentTime + 0.03);
+  for (const o of oscs) { try { o.stop(ac.currentTime + 0.05); } catch {} }
+  setTimeout(() => bus.disconnect(), 100);
+  playback = null;
+  updatePlayButtons();
+}
+function updatePlayButtons() {
+  for (const b of document.querySelectorAll('[data-act="play"]')) {
+    const on = playback && +b.closest(".take").dataset.id === playback.id;
+    b.textContent = on ? "■ Stop" : "▶ Listen";
+  }
+}
 function playTake(take) {
+  const wasThis = playback && playback.id === take.id;
+  stopPlayback();
+  if (wasThis) return;                       // the button was "Stop"
   const ac = audio(), ns = active(take), start = ac.currentTime + 0.05 - (ns.length ? ns[0].t / 1000 : 0);
+  const bus = ac.createGain(); bus.connect(ac.destination);
+  const oscs = [];
+  let end = ac.currentTime;
   for (const n of ns) {
     const osc = ac.createOscillator(), g = ac.createGain(), t = start + n.t / 1000, d = Math.max(0.08, n.d / 1000);
     osc.type = "triangle"; osc.frequency.value = 440 * Math.pow(2, (n.m - 69) / 12);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.2, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.05, t + d); g.gain.linearRampToValueAtTime(0, t + d + 0.08);
-    osc.connect(g).connect(ac.destination); osc.start(t); osc.stop(t + d + 0.1);
+    osc.connect(g).connect(bus); osc.start(t); osc.stop(t + d + 0.1);
+    oscs.push(osc); end = Math.max(end, t + d + 0.1);
   }
+  const timer = setTimeout(() => { if (playback && playback.id === take.id) { playback = null; updatePlayButtons(); } },
+                           (end - ac.currentTime) * 1000 + 50);
+  playback = { id: take.id, bus, oscs, timer };
+  updatePlayButtons();
 }
 
 // ---------- rendering ----------
@@ -454,6 +484,7 @@ function renderTakes() {
     </div>`;
   }).join("");
   for (const el of box.querySelectorAll(".take")) renderTake(el, takes.find(t => t.id === +el.dataset.id));
+  updatePlayButtons();
 }
 $("takes").addEventListener("click", async e => {
   const btn = e.target.closest("button"); if (!btn) return;
@@ -473,7 +504,7 @@ $("takes").addEventListener("click", async e => {
     try { await navigator.clipboard.writeText(text); toast("Copied! Paste it into Claude or Gemini."); }
     catch { btn.closest(".take").querySelector("details").open = true; toast("Couldn't copy automatically. Select the text below."); }
   } else if (btn.dataset.act === "play") playTake(tk);
-  else if (btn.dataset.act === "del") { takes = takes.filter(t => t.id !== id); persist(); renderTakes(); }
+  else if (btn.dataset.act === "del") { if (playback && playback.id === id) stopPlayback(); takes = takes.filter(t => t.id !== id); persist(); renderTakes(); }
 });
 $("takes").addEventListener("input", e => {
   if (!e.target.classList.contains("take-note")) return;
