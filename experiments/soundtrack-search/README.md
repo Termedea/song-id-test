@@ -27,4 +27,27 @@ Setup (Python 3.11): `pip install "basic-pitch[onnx]" "numpy<2" "setuptools<70"`
 | The natural take | 22 / 22 (100%), same place in the track |
 | Random 22-note melodies with the same rhythm | typical 24%, best 49% |
 
+## Picking the right track out of 28
+
+27 decoy tracks were rendered from free sheet music (music21's library: Bach chorales, Mozart, Haydn,
+Beethoven, Joplin, Monteverdi and others) with a piano sound (`make_decoys.py`), then transcribed
+like the real track (`transcribe_many.py`). `rank.py` / `rank2.py` rank all 28 tracks for each take.
+
+First matcher (`match.py`): real music is full of stepwise lines, so decoys scored 85-93%.
+The right track ranked #1 in 4 of 5 tests, but with 2 wrong notes it tied with two decoys.
+
+Stricter matcher (`match2.py`): notes that are the highest sounding note count fully, others half,
+and the rhythm fit is scored instead of just allowed.
+
+| Test | The Abandoned City | Best decoy |
+|---|---|---|
+| Careful take | 71% (#1) | 55% |
+| Natural take | 78% (#1) | 45% |
+| Natural take, 2 wrong notes | 64% (#1) | 39% |
+| Natural take, 3 wrong notes | 61% (#1) | 39% |
+| First 12 notes only | 82% (#1) | 57% |
+
+Caveat: the decoys are clean renderings of classical music, not real recordings from the same game,
+so tracks by the same composer would be harder to tell apart.
+
 Recordings and their transcriptions are not stored in this repository.
