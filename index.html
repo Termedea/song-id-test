@@ -352,7 +352,6 @@ function describe(take) {
   const contour = "*" + ns.slice(1).map((n, i) => n.m > ns[i].m ? "U" : n.m < ns[i].m ? "D" : "R").join("");
   const rhythm = ns.map((n, i) => noteName(n.m) + "×" + lens[i]).join(" ");
   const abc = "X:1\nT:Unknown melody\nM:none\nL:1/16\nK:C\n" + ns.map((n, i) => abcPitch(n.m) + (lens[i] * 2 > 1 ? lens[i] * 2 : "")).join(" ") + " |]";
-  const bpm = Math.round(60000 / (beatUnit(ns) * 2));
 
   return `I'm trying to identify a piece of music. I played its main melody by ear on a MIDI keyboard. Only the melody, no harmony.
 
@@ -369,7 +368,6 @@ Notes: ${names}
 Intervals in semitones: ${intervals}
 Contour (Parsons code): ${contour}
 Notes with rough lengths (1 = the most common short note, 0.5 = half of that): ${rhythm}
-Rough tempo: about ${bpm} BPM if the shortest common note is an eighth note
 
 ABC notation (approximate rhythm, no bar lines):
 ${abc}
