@@ -42,6 +42,13 @@
   .take-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .take-title { font-weight: 600; }
   .empty { color: var(--muted); font-style: italic; }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin-top: 12px; }
+  .fields label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+  .fields .wide { grid-column: 1 / -1; }
+  .fields input, .fields select { font: inherit; font-size: 14px; padding: 6px 9px; border-radius: 7px;
+                                  border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .fields textarea { min-height: 50px; font-size: 14px; }
+  @media (max-width: 600px) { .fields { grid-template-columns: 1fr; } }
   textarea.take-note { min-height: 44px; margin: 8px 0 4px; font-size: 14px; }
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
            padding: 8px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -74,8 +81,38 @@
   </section>
 
   <section class="panel">
-    <h2>What you know about it (optional)</h2>
-    <textarea id="hints" placeholder="E.g. heard in a YouTube video about JRPGs, sounds like an orchestral town theme, probably 90s, might be a cover…"></textarea>
+    <div class="take-head"><h2 style="margin:0">What you know about it (all optional)</h2>
+      <button class="small" id="clearCtx">Clear for a new song</button></div>
+    <div class="fields">
+      <label>Kind of source
+        <select data-ctx="source">
+          <option value="">Not sure</option>
+          <option>Video game</option><option>Film</option><option>TV series</option><option>Anime</option>
+          <option>Advert</option><option>YouTube or streaming video</option><option>Stage musical or theatre</option>
+          <option>Classical or concert music</option><option>Pop or band song</option><option>Other</option>
+        </select></label>
+      <label>Title or franchise, if you have a guess
+        <input data-ctx="title" placeholder="e.g. Final Fantasy, a Ghibli film"></label>
+      <label>Year or era
+        <input data-ctx="year" placeholder="e.g. 2025, late 90s, SNES era"></label>
+      <label>Country or language
+        <input data-ctx="country" placeholder="e.g. Japanese, French"></label>
+      <label>Instruments and style
+        <input data-ctx="style" placeholder="e.g. orchestral, solo piano, chiptune, wordless vocals"></label>
+      <label>Mood or scene
+        <input data-ctx="mood" placeholder="e.g. sad town theme, boss battle, end credits"></label>
+      <label>What you heard
+        <select data-ctx="version">
+          <option value="">Not sure</option><option>Probably the original</option>
+          <option>Probably a cover or arrangement</option><option>A medley or mashup</option>
+        </select></label>
+      <label>Where you heard it
+        <input data-ctx="where" placeholder="e.g. background of a YouTube essay, a Twitch stream"></label>
+      <label class="wide">Already ruled out
+        <input data-ctx="ruledOut" placeholder="e.g. AI suggested X and Y, it's neither"></label>
+      <label class="wide">Anything else
+        <textarea data-ctx="other" placeholder="Anything that doesn't fit above"></textarea></label>
+    </div>
   </section>
 
   <section class="panel">
@@ -100,14 +137,18 @@ const held = new Map();        // midi -> note object still held
 let gapTimer = null;
 let saved = JSON.parse(localStorage.getItem(STORE) || "{}");
 let takes = saved.takes || [];
-$("hints").value = saved.hints || "";
+const ctxEls = [...document.querySelectorAll("[data-ctx]")];
+const ctxSaved = saved.ctx || (saved.hints ? { other: saved.hints } : {});
+for (const el of ctxEls) el.value = ctxSaved[el.dataset.ctx] || "";
+function readCtx() { const c = {}; for (const el of ctxEls) c[el.dataset.ctx] = el.value; return c; }
 $("soundToggle").checked = saved.sound !== false;
 $("gapLabel").textContent = GAP_MS / 1000;
 
 function persist() {
-  localStorage.setItem(STORE, JSON.stringify({ takes, hints: $("hints").value, sound: $("soundToggle").checked }));
+  localStorage.setItem(STORE, JSON.stringify({ takes, ctx: readCtx(), sound: $("soundToggle").checked }));
 }
-$("hints").addEventListener("input", persist);
+for (const el of ctxEls) { el.addEventListener("input", persist); el.addEventListener("change", persist); }
+$("clearCtx").addEventListener("click", () => { for (const el of ctxEls) el.value = ""; persist(); toast("Cleared"); });
 $("soundToggle").addEventListener("change", persist);
 
 // ---------- sound ----------
@@ -243,7 +284,18 @@ function abcPitch(m) {
   else s = s + ",".repeat(4 - oct);
   return s;
 }
-function describe(take, hints) {
+const CTX_LABELS = [
+  ["source", "Kind of source"], ["title", "Title or franchise (my guess)"], ["year", "Year or era"],
+  ["country", "Country or language"], ["style", "Instruments and style"], ["mood", "Mood or scene"],
+  ["version", "What I heard"], ["where", "Where I heard it"], ["ruledOut", "Already ruled out (don't suggest these)"],
+  ["other", "Other notes"],
+];
+function contextText() {
+  const c = readCtx();
+  const lines = CTX_LABELS.filter(([k]) => (c[k] || "").trim()).map(([k, label]) => `- ${label}: ${c[k].trim()}`);
+  return lines.length ? lines.join("\n") : "(nothing extra)";
+}
+function describe(take) {
   const ns = take.notes, lens = lengths(ns);
   const names = ns.map(n => noteName(n.m)).join(" ");
   const intervals = ns.slice(1).map((n, i) => { const d = n.m - ns[i].m; return (d > 0 ? "+" : "") + d; }).join(" ");
@@ -260,7 +312,7 @@ Important to know:
 - It may be from something fairly obscure, such as a JRPG, video game, film or TV soundtrack, and what I heard may have been a cover or arrangement.
 
 What I know about where I heard it:
-${hints.trim() || "(nothing extra)"}
+${contextText()}
 ${(take.note || "").trim() ? `\nMy comments on this particular take:\n${take.note.trim()}\n` : ""}
 The melody (${ns.length} notes, middle C = C4):
 Notes: ${names}
@@ -276,7 +328,8 @@ Please:
 1. Suggest the most likely candidates (title, composer, game/film/show, year), with an honest confidence for each.
 2. Say which part of the melody made you think of each candidate.
 3. If you are not confident, say so instead of guessing, and tell me what extra information would help (e.g. more of the melody, the rhythm, the genre).
-4. If you can search the web, use it to check your candidates.`;
+4. If you can search the web, use it to check your candidates.
+5. Keep two things apart: what you actually compared against my notes, and what you are inferring from the context above (key, tempo, genre, year). Don't claim a note-for-note match, a transcription or sheet music you haven't actually seen. If you can't check the melody itself, say so plainly.`;
 }
 
 // ---------- playback of a take ----------
@@ -324,7 +377,7 @@ $("takes").addEventListener("click", async e => {
   const btn = e.target.closest("button"); if (!btn) return;
   const id = +btn.closest(".take").dataset.id, tk = takes.find(t => t.id === id);
   if (btn.dataset.act === "copy") {
-    const text = describe(tk, $("hints").value);
+    const text = describe(tk);
     try { await navigator.clipboard.writeText(text); toast("Copied! Paste it into Claude or Gemini."); }
     catch { btn.closest(".take").querySelector("details").open = true; toast("Couldn't copy automatically. Select the text below."); }
   } else if (btn.dataset.act === "play") playTake(tk);
@@ -335,13 +388,13 @@ $("takes").addEventListener("input", e => {
   const tk = takes.find(t => t.id === +e.target.closest(".take").dataset.id);
   tk.note = e.target.value; persist();
   const pre = e.target.closest(".take").querySelector("details[open] pre");
-  if (pre) pre.textContent = describe(tk, $("hints").value);
+  if (pre) pre.textContent = describe(tk);
 });
 function escapeHTML(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 $("takes").addEventListener("toggle", e => {
   if (e.target.tagName !== "DETAILS" || !e.target.open) return;
   const tk = takes.find(t => t.id === +e.target.closest(".take").dataset.id);
-  e.target.querySelector("pre").textContent = describe(tk, $("hints").value);
+  e.target.querySelector("pre").textContent = describe(tk);
 }, true);
 
 let toastTimer;
