@@ -42,6 +42,7 @@
   .take-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .take-title { font-weight: 600; }
   .empty { color: var(--muted); font-style: italic; }
+  textarea.take-note { min-height: 44px; margin: 8px 0 4px; font-size: 14px; }
   .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
            padding: 8px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -260,7 +261,7 @@ Important to know:
 
 What I know about where I heard it:
 ${hints.trim() || "(nothing extra)"}
-
+${(take.note || "").trim() ? `\nMy comments on this particular take:\n${take.note.trim()}\n` : ""}
 The melody (${ns.length} notes, middle C = C4):
 Notes: ${names}
 Intervals in semitones: ${intervals}
@@ -314,6 +315,7 @@ function renderTakes() {
         </span>
       </div>
       <div class="live">${chipsHTML(tk.notes)}</div>
+      <textarea class="take-note" placeholder="Comments on this take, e.g. 'not sure about the 5th note', 'the real one is faster', 'tried Claude and Gemini, both said X, it's not that'">${escapeHTML(tk.note || "")}</textarea>
       <details><summary class="hint">Show the text that gets copied</summary><pre></pre></details>
     </div>`;
   }).join("");
@@ -328,6 +330,14 @@ $("takes").addEventListener("click", async e => {
   } else if (btn.dataset.act === "play") playTake(tk);
   else if (btn.dataset.act === "del") { takes = takes.filter(t => t.id !== id); persist(); renderTakes(); }
 });
+$("takes").addEventListener("input", e => {
+  if (!e.target.classList.contains("take-note")) return;
+  const tk = takes.find(t => t.id === +e.target.closest(".take").dataset.id);
+  tk.note = e.target.value; persist();
+  const pre = e.target.closest(".take").querySelector("details[open] pre");
+  if (pre) pre.textContent = describe(tk, $("hints").value);
+});
+function escapeHTML(s) { return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
 $("takes").addEventListener("toggle", e => {
   if (e.target.tagName !== "DETAILS" || !e.target.open) return;
   const tk = takes.find(t => t.id === +e.target.closest(".take").dataset.id);
