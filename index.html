@@ -36,6 +36,10 @@
   .chip { font: 13px/1 ui-monospace, Consolas, monospace; padding: 6px 7px; border-radius: 5px;
           background: var(--accent-soft); color: var(--ink); }
   .chip.now { outline: 2px solid var(--accent); }
+  button.chip { border: 0; cursor: pointer; }
+  button.chip:hover { outline: 2px solid var(--accent); }
+  .chip.slip { outline: 2px dashed var(--warn); outline-offset: -2px; }
+  .chip.off { opacity: .4; text-decoration: line-through; outline: none; }
   .hint { color: var(--muted); font-size: 13px; }
   .take { border-top: 1px solid var(--line); padding: 12px 0 4px; }
   .take:first-of-type { border-top: 0; padding-top: 0; }
@@ -295,8 +299,23 @@ function contextText() {
   const lines = CTX_LABELS.filter(([k]) => (c[k] || "").trim()).map(([k, label]) => `- ${label}: ${c[k].trim()}`);
   return lines.length ? lines.join("\n") : "(nothing extra)";
 }
+// Notes the user hasn't crossed out.
+function active(take) { return take.notes.filter(n => !n.x); }
+// A slip: a key brushed on the way to another. Very short, and the next note follows almost at once.
+function suspectedSlips(take) {
+  const ns = take.notes, iois = [];
+  for (let i = 1; i < ns.length; i++) iois.push(ns[i].t - ns[i - 1].t);
+  const med = iois.length ? [...iois].sort((a, b) => a - b)[Math.floor(iois.length / 2)] : 500;
+  const out = new Set();
+  ns.forEach((n, i) => {
+    const next = ns[i + 1];
+    const quickNext = next && next.t - n.t < Math.min(150, 0.35 * med);
+    if (n.d < 70 || (quickNext && n.d < 200)) out.add(i);
+  });
+  return out;
+}
 function describe(take) {
-  const ns = take.notes, lens = lengths(ns);
+  const ns = active(take), lens = lengths(ns);
   const names = ns.map(n => noteName(n.m)).join(" ");
   const intervals = ns.slice(1).map((n, i) => { const d = n.m - ns[i].m; return (d > 0 ? "+" : "") + d; }).join(" ");
   const contour = "*" + ns.slice(1).map((n, i) => n.m > ns[i].m ? "U" : n.m < ns[i].m ? "D" : "R").join("");
@@ -336,8 +355,8 @@ Please:
 
 // ---------- playback of a take ----------
 function playTake(take) {
-  const ac = audio(), start = ac.currentTime + 0.05;
-  for (const n of take.notes) {
+  const ac = audio(), ns = active(take), start = ac.currentTime + 0.05 - (ns.length ? ns[0].t / 1000 : 0);
+  for (const n of ns) {
     const osc = ac.createOscillator(), g = ac.createGain(), t = start + n.t / 1000, d = Math.max(0.08, n.d / 1000);
     osc.type = "triangle"; osc.frequency.value = 440 * Math.pow(2, (n.m - 69) / 12);
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.2, t + 0.01);
@@ -349,6 +368,30 @@ function playTake(take) {
 // ---------- rendering ----------
 function chipsHTML(notes, highlightLast) {
   return notes.map((n, i) => `<span class="chip${highlightLast && i === notes.length - 1 ? " now" : ""}">${noteName(n.m)}</span>`).join("");
+}
+function takeChipsHTML(tk) {
+  const slips = suspectedSlips(tk);
+  return tk.notes.map((n, i) => {
+    const cls = n.x ? " off" : slips.has(i) ? " slip" : "";
+    const tip = n.x ? "Removed. Click to bring it back." : slips.has(i) ? "Looks like a slip. Click to remove it." : "Click to remove this note.";
+    return `<button class="chip${cls}" data-i="${i}" title="${tip}">${noteName(n.m)}</button>`;
+  }).join("");
+}
+function takeToolsHTML(tk) {
+  const slips = [...suspectedSlips(tk)].filter(i => !tk.notes[i].x);
+  const removed = tk.notes.filter(n => n.x).length;
+  let h = "";
+  if (slips.length) h += `<button class="small" data-act="slips">Remove ${slips.length} suspected slip${slips.length > 1 ? "s" : ""}</button> `;
+  if (removed) h += `<button class="small" data-act="restore">Bring back ${removed} removed</button>`;
+  return h ? `<div class="row" style="margin-top:6px">${h}</div>` : "";
+}
+function renderTake(el, tk) {
+  const n = active(tk).length, removed = tk.notes.length - n;
+  el.querySelector(".count").textContent = `${n} notes` + (removed ? ` (${removed} removed)` : "");
+  el.querySelector(".notes").innerHTML = takeChipsHTML(tk);
+  el.querySelector(".tools").innerHTML = takeToolsHTML(tk);
+  const pre = el.querySelector("details[open] pre");
+  if (pre) pre.textContent = describe(tk);
 }
 function renderLive() {
   $("live").innerHTML = current.length
@@ -362,22 +405,34 @@ function renderTakes() {
     const when = new Date(tk.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     return `<div class="take" data-id="${tk.id}">
       <div class="take-head">
-        <span class="take-title">Take ${takes.length - i} <span class="hint">· ${tk.notes.length} notes · ${when}</span></span>
+        <span class="take-title">Take ${takes.length - i} <span class="hint">· <span class="count"></span> · ${when}</span></span>
         <span class="row">
           <button class="small primary" data-act="copy">Copy for AI</button>
           <button class="small" data-act="play">▶ Listen</button>
           <button class="small" data-act="del">Delete</button>
         </span>
       </div>
-      <div class="live">${chipsHTML(tk.notes)}</div>
+      <div class="live notes"></div>
+      <div class="tools"></div>
       <textarea class="take-note" placeholder="Comments on this take, e.g. 'not sure about the 5th note', 'the real one is faster', 'tried Claude and Gemini, both said X, it's not that'">${escapeHTML(tk.note || "")}</textarea>
       <details><summary class="hint">Show the text that gets copied</summary><pre></pre></details>
     </div>`;
   }).join("");
+  for (const el of box.querySelectorAll(".take")) renderTake(el, takes.find(t => t.id === +el.dataset.id));
 }
 $("takes").addEventListener("click", async e => {
   const btn = e.target.closest("button"); if (!btn) return;
-  const id = +btn.closest(".take").dataset.id, tk = takes.find(t => t.id === id);
+  const el = btn.closest(".take"), id = +el.dataset.id, tk = takes.find(t => t.id === id);
+  if (btn.dataset.i !== undefined) {
+    const n = tk.notes[+btn.dataset.i];
+    if (!n.x && active(tk).length <= 2) { toast("A take needs at least 2 notes"); return; }
+    n.x = !n.x; persist(); renderTake(el, tk); return;
+  }
+  if (btn.dataset.act === "slips") {
+    for (const i of suspectedSlips(tk)) if (active(tk).length > 2) tk.notes[i].x = true;
+    persist(); renderTake(el, tk); toast("Slips removed. Click a note to bring it back."); return;
+  }
+  if (btn.dataset.act === "restore") { for (const n of tk.notes) delete n.x; persist(); renderTake(el, tk); return; }
   if (btn.dataset.act === "copy") {
     const text = describe(tk);
     try { await navigator.clipboard.writeText(text); toast("Copied! Paste it into Claude or Gemini."); }
