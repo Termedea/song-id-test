@@ -67,4 +67,15 @@ A Place in the Sun and Off-Seer. `rank3.py` ranks all 37 tracks with the stricte
 
 The real tracks from the same game turned out to be easier to rule out than the rendered classical decoys.
 
+## Running the note conversion in a browser
+
+`browser/bp.js` runs Spotify's browser version of the same model (`@spotify/basic-pitch`, model under 1 MB,
+bundled with esbuild); `browser/run.js` times it in headless Chromium.
+
+- Result: 1804 notes for The Abandoned City (Python version: 1799). The natural take scores 78%, the same as
+  with the Python version, so the browser version is good enough for the search.
+- Speed on this cloud machine, which has no graphics card: about 185 s for a 216 s track (WebGL in software),
+  268 s on the plain CPU. That is roughly real time, too slow for a whole soundtrack.
+  A PC with a graphics card should be much faster, but that has not been measured yet.
+
 Recordings and their transcriptions are not stored in this repository.
