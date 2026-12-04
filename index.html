@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Melody Catcher</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70;
+    --line: #e2e0db; --accent: #3a5ccc; --accent-soft: #e8edfb; --ok: #2f8a4c; --warn: #b5651d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17171a; --panel: #212125; --ink: #ececef; --muted: #9a9aa2;
+            --line: #33333a; --accent: #7d97ff; --accent-soft: #2a3150; --ok: #5cc27e; --warn: #e0a060; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+  .panel h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; }
+  .status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); flex: none; }
+  .dot.ok { background: var(--ok); }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+           padding: 6px 12px; border-radius: 7px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.small { padding: 3px 9px; font-size: 13px; }
+  label { color: var(--muted); font-size: 14px; }
+  textarea { width: 100%; min-height: 70px; font: inherit; padding: 8px 10px; border-radius: 7px;
+             border: 1px solid var(--line); background: var(--bg); color: var(--ink); resize: vertical; }
+  .live { min-height: 44px; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .chip { font: 13px/1 ui-monospace, Consolas, monospace; padding: 6px 7px; border-radius: 5px;
+          background: var(--accent-soft); color: var(--ink); }
+  .chip.now { outline: 2px solid var(--accent); }
+  .hint { color: var(--muted); font-size: 13px; }
+  .take { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+  .take:first-of-type { border-top: 0; padding-top: 0; }
+  .take-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .take-title { font-weight: 600; }
+  .empty { color: var(--muted); font-style: italic; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--bg);
+           padding: 8px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  details pre { white-space: pre-wrap; font: 12px/1.45 ui-monospace, Consolas, monospace; background: var(--bg);
+                border: 1px solid var(--line); border-radius: 7px; padding: 10px; }
+  kbd { font: 12px ui-monospace, Consolas, monospace; border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Melody Catcher</h1>
+  <p class="sub">Play a melody on your MIDI keyboard. When you pause, it's saved as a take. Then copy it as a question for an AI.</p>
+
+  <section class="panel">
+    <h2>Keyboard</h2>
+    <div class="status"><span class="dot" id="midiDot"></span><span id="midiText">Connecting to MIDI…</span></div>
+    <div class="row" style="margin-top:10px">
+      <label><input type="checkbox" id="soundToggle"> Play sound in the browser while I play</label>
+    </div>
+    <p class="hint" style="margin:8px 0 0">No keyboard handy? Your computer keys work too:
+      <kbd>A</kbd>–<kbd>K</kbd> are white keys from C, <kbd>W E T Y U</kbd> are black keys, <kbd>Z</kbd>/<kbd>X</kbd> shift the octave.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Playing now</h2>
+    <div class="live" id="live"><span class="empty">Waiting for notes…</span></div>
+    <p class="hint" style="margin:8px 0 0">A pause of <span id="gapLabel">3</span> seconds ends the take.
+      <button class="small" id="endNow">End take now</button></p>
+  </section>
+
+  <section class="panel">
+    <h2>What you know about it (optional)</h2>
+    <textarea id="hints" placeholder="E.g. heard in a YouTube video about JRPGs, sounds like an orchestral town theme, probably 90s, might be a cover…"></textarea>
+  </section>
+
+  <section class="panel">
+    <h2>Takes</h2>
+    <div id="takes"><p class="empty">Nothing yet. Play something!</p></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const GAP_MS = 3000;           // pause that ends a take
+const CHORD_MS = 40;           // notes starting this close together count as one chord
+const NAMES = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+const STORE = "melody-catcher-v1";
+
+const $ = id => document.getElementById(id);
+const noteName = m => NAMES[m % 12] + (Math.floor(m / 12) - 1);   // 60 = C4 (middle C)
+
+// ---------- state ----------
+let current = [];              // notes of the take being played: {m, t, d}
+const held = new Map();        // midi -> note object still held
+let gapTimer = null;
+let saved = JSON.parse(localStorage.getItem(STORE) || "{}");
+let takes = saved.takes || [];
+$("hints").value = saved.hints || "";
+$("soundToggle").checked = saved.sound !== false;
+$("gapLabel").textContent = GAP_MS / 1000;
+
+function persist() {
+  localStorage.setItem(STORE, JSON.stringify({ takes, hints: $("hints").value, sound: $("soundToggle").checked }));
+}
+$("hints").addEventListener("input", persist);
+$("soundToggle").addEventListener("change", persist);
+
+// ---------- sound ----------
+let ctx = null;
+const voices = new Map();
+function audio() { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); return ctx; }
+function startTone(m, vel = 90) {
+  const ac = audio(), osc = ac.createOscillator(), g = ac.createGain();
+  osc.type = "triangle";
+  osc.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
+  g.gain.setValueAtTime(0, ac.currentTime);
+  g.gain.linearRampToValueAtTime(0.25 * vel / 127, ac.currentTime + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.06 * vel / 127 + 0.001, ac.currentTime + 1.2);
+  osc.connect(g).connect(ac.destination); osc.start();
+  return { osc, g };
+}
+function stopTone(v) {
+  const ac = audio();
+  v.g.gain.cancelScheduledValues(ac.currentTime);
+  v.g.gain.setValueAtTime(v.g.gain.value, ac.currentTime);
+  v.g.gain.linearRampToValueAtTime(0, ac.currentTime + 0.08);
+  v.osc.stop(ac.currentTime + 0.1);
+}
+
+// ---------- capture ----------
+function noteOn(m, vel) {
+  const t = performance.now();
+  if ($("soundToggle").checked) { if (voices.has(m)) stopTone(voices.get(m)); voices.set(m, startTone(m, vel)); }
+  const n = { m, t, d: null };
+  current.push(n); held.set(m, n);
+  clearTimeout(gapTimer);
+  renderLive();
+}
+function noteOff(m) {
+  if (voices.has(m)) { stopTone(voices.get(m)); voices.delete(m); }
+  const n = held.get(m);
+  if (n) { n.d = performance.now() - n.t; held.delete(m); }
+  if (held.size === 0 && current.length) { clearTimeout(gapTimer); gapTimer = setTimeout(endTake, GAP_MS); }
+  renderLive();
+}
+function endTake() {
+  clearTimeout(gapTimer);
+  if (!current.length) return;
+  const now = performance.now();
+  for (const n of current) if (n.d == null) n.d = now - n.t;
+  const melody = toMelody(current);
+  current = []; held.clear();
+  if (melody.length >= 2) {
+    takes.unshift({ id: Date.now(), at: new Date().toISOString(), notes: melody });
+    persist(); renderTakes();
+    toast("Take saved");
+  } else {
+    toast("Too short to save (need at least 2 notes)");
+  }
+  renderLive();
+}
+$("endNow").addEventListener("click", endTake);
+
+// Keep only the top note of anything played as a chord, store times relative to the first note.
+function toMelody(notes) {
+  const sorted = [...notes].sort((a, b) => a.t - b.t);
+  const out = [];
+  for (const n of sorted) {
+    const last = out[out.length - 1];
+    if (last && n.t - last.t < CHORD_MS) { if (n.m > last.m) { last.m = n.m; last.d = n.d; } continue; }
+    out.push({ m: n.m, t: n.t, d: n.d });
+  }
+  const t0 = out.length ? out[0].t : 0;
+  return out.map(n => ({ m: n.m, t: Math.round(n.t - t0), d: Math.round(n.d) }));
+}
+
+// ---------- MIDI ----------
+function setStatus(ok, text) { $("midiDot").classList.toggle("ok", ok); $("midiText").textContent = text; }
+function onMidi(e) {
+  const [st, d1, d2] = e.data, cmd = st & 0xf0;
+  if (cmd === 0x90 && d2 > 0) noteOn(d1, d2);
+  else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(d1);
+}
+function hookInputs(access) {
+  const names = [];
+  access.inputs.forEach(inp => { inp.onmidimessage = onMidi; names.push(inp.name); });
+  if (names.length) setStatus(true, "Listening to: " + names.join(", "));
+  else setStatus(false, "MIDI works, but no keyboard found. Plug it in. It will be picked up automatically.");
+}
+if (navigator.requestMIDIAccess) {
+  navigator.requestMIDIAccess().then(access => {
+    hookInputs(access);
+    access.onstatechange = () => hookInputs(access);
+  }, err => setStatus(false, "The browser refused MIDI access (" + (err.message || err.name) +
+     "). Try Chrome, and allow MIDI if it asks."));
+} else {
+  setStatus(false, "This browser can't read MIDI keyboards. Open this page in Chrome or Edge.");
+}
+
+// ---------- computer keyboard fallback ----------
+const KEYMAP = { a:0, w:1, s:2, e:3, d:4, f:5, t:6, g:7, y:8, h:9, u:10, j:11, k:12, o:13, l:14 };
+let octave = 60;
+const down = new Set();
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "TEXTAREA" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "z") { octave = Math.max(24, octave - 12); toast("Octave: C" + (octave / 12 - 1)); return; }
+  if (k === "x") { octave = Math.min(96, octave + 12); toast("Octave: C" + (octave / 12 - 1)); return; }
+  if (k in KEYMAP) { const m = octave + KEYMAP[k]; down.add(k + m); noteOn(m, 90); e.preventDefault(); }
+});
+document.addEventListener("keyup", e => {
+  const k = e.key.toLowerCase();
+  if (k in KEYMAP) { for (const id of [...down]) if (id.startsWith(k)) { noteOff(+id.slice(k.length)); down.delete(id); } }
+});
+
+// ---------- describing a melody for an AI ----------
+function beatUnit(notes) {
+  // Use the most common gap between note starts as the "short note" unit.
+  const iois = [];
+  for (let i = 1; i < notes.length; i++) iois.push(notes[i].t - notes[i - 1].t);
+  if (!iois.length) return 500;
+  const sorted = [...iois].sort((a, b) => a - b);
+  // the lower-middle value tends to be the basic pulse
+  return Math.max(80, sorted[Math.floor(sorted.length * 0.35)]);
+}
+function lengths(notes) {
+  const u = beatUnit(notes);
+  return notes.map((n, i) => {
+    const span = i < notes.length - 1 ? notes[i + 1].t - n.t : n.d;
+    // in half-units, so dotted rhythms (1.5 + 0.5) survive
+    return Math.max(1, Math.min(32, Math.round(2 * span / u))) / 2;
+  });
+}
+function abcPitch(m) {
+  const name = NAMES[m % 12], oct = Math.floor(m / 12) - 1;
+  let s = (name.length > 1 ? "^" : "") + name[0];
+  if (oct >= 5) s = s.toLowerCase() + "'".repeat(oct - 5);
+  else s = s + ",".repeat(4 - oct);
+  return s;
+}
+function describe(take, hints) {
+  const ns = take.notes, lens = lengths(ns);
+  const names = ns.map(n => noteName(n.m)).join(" ");
+  const intervals = ns.slice(1).map((n, i) => { const d = n.m - ns[i].m; return (d > 0 ? "+" : "") + d; }).join(" ");
+  const contour = "*" + ns.slice(1).map((n, i) => n.m > ns[i].m ? "U" : n.m < ns[i].m ? "D" : "R").join("");
+  const rhythm = ns.map((n, i) => noteName(n.m) + "×" + lens[i]).join(" ");
+  const abc = "X:1\nT:Unknown melody\nM:none\nL:1/16\nK:C\n" + ns.map((n, i) => abcPitch(n.m) + (lens[i] * 2 > 1 ? lens[i] * 2 : "")).join(" ") + " |]";
+  const bpm = Math.round(60000 / (beatUnit(ns) * 2));
+
+  return `I'm trying to identify a piece of music. I played its main melody by ear on a MIDI keyboard. Only the melody, no harmony.
+
+Important to know:
+- The key may be different from the original (I may have transposed it), so the intervals and contour matter more than the exact notes.
+- My rhythm is approximate and the tempo may not match.
+- It may be from something fairly obscure, such as a JRPG, video game, film or TV soundtrack, and what I heard may have been a cover or arrangement.
+
+What I know about where I heard it:
+${hints.trim() || "(nothing extra)"}
+
+The melody (${ns.length} notes, middle C = C4):
+Notes: ${names}
+Intervals in semitones: ${intervals}
+Contour (Parsons code): ${contour}
+Notes with rough lengths (1 = the most common short note, 0.5 = half of that): ${rhythm}
+Rough tempo: about ${bpm} BPM if the shortest common note is an eighth note
+
+ABC notation (approximate rhythm, no bar lines):
+${abc}
+
+Please:
+1. Suggest the most likely candidates (title, composer, game/film/show, year), with an honest confidence for each.
+2. Say which part of the melody made you think of each candidate.
+3. If you are not confident, say so instead of guessing, and tell me what extra information would help (e.g. more of the melody, the rhythm, the genre).
+4. If you can search the web, use it to check your candidates.`;
+}
+
+// ---------- playback of a take ----------
+function playTake(take) {
+  const ac = audio(), start = ac.currentTime + 0.05;
+  for (const n of take.notes) {
+    const osc = ac.createOscillator(), g = ac.createGain(), t = start + n.t / 1000, d = Math.max(0.08, n.d / 1000);
+    osc.type = "triangle"; osc.frequency.value = 440 * Math.pow(2, (n.m - 69) / 12);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.2, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.05, t + d); g.gain.linearRampToValueAtTime(0, t + d + 0.08);
+    osc.connect(g).connect(ac.destination); osc.start(t); osc.stop(t + d + 0.1);
+  }
+}
+
+// ---------- rendering ----------
+function chipsHTML(notes, highlightLast) {
+  return notes.map((n, i) => `<span class="chip${highlightLast && i === notes.length - 1 ? " now" : ""}">${noteName(n.m)}</span>`).join("");
+}
+function renderLive() {
+  $("live").innerHTML = current.length
+    ? chipsHTML([...current].sort((a, b) => a.t - b.t), true)
+    : '<span class="empty">Waiting for notes…</span>';
+}
+function renderTakes() {
+  const box = $("takes");
+  if (!takes.length) { box.innerHTML = '<p class="empty">Nothing yet. Play something!</p>'; return; }
+  box.innerHTML = takes.map((tk, i) => {
+    const when = new Date(tk.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return `<div class="take" data-id="${tk.id}">
+      <div class="take-head">
+        <span class="take-title">Take ${takes.length - i} <span class="hint">· ${tk.notes.length} notes · ${when}</span></span>
+        <span class="row">
+          <button class="small primary" data-act="copy">Copy for AI</button>
+          <button class="small" data-act="play">▶ Listen</button>
+          <button class="small" data-act="del">Delete</button>
+        </span>
+      </div>
+      <div class="live">${chipsHTML(tk.notes)}</div>
+      <details><summary class="hint">Show the text that gets copied</summary><pre></pre></details>
+    </div>`;
+  }).join("");
+}
+$("takes").addEventListener("click", async e => {
+  const btn = e.target.closest("button"); if (!btn) return;
+  const id = +btn.closest(".take").dataset.id, tk = takes.find(t => t.id === id);
+  if (btn.dataset.act === "copy") {
+    const text = describe(tk, $("hints").value);
+    try { await navigator.clipboard.writeText(text); toast("Copied! Paste it into Claude or Gemini."); }
+    catch { btn.closest(".take").querySelector("details").open = true; toast("Couldn't copy automatically. Select the text below."); }
+  } else if (btn.dataset.act === "play") playTake(tk);
+  else if (btn.dataset.act === "del") { takes = takes.filter(t => t.id !== id); persist(); renderTakes(); }
+});
+$("takes").addEventListener("toggle", e => {
+  if (e.target.tagName !== "DETAILS" || !e.target.open) return;
+  const tk = takes.find(t => t.id === +e.target.closest(".take").dataset.id);
+  e.target.querySelector("pre").textContent = describe(tk, $("hints").value);
+}, true);
+
+let toastTimer;
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2200); }
+
+renderTakes();
+</script>
+</body>
+</html>
