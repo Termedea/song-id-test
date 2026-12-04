@@ -20,4 +20,11 @@ Setup (Python 3.11): `pip install "basic-pitch[onnx]" "numpy<2" "setuptools<70"`
 | Take with sloppy rhythm (0.7x–1.4x per note) | 86–93% |
 | Take with 2 notes left out | 100% |
 
+## Second take, played naturally (22 notes, one note fewer, an octave higher)
+
+| Melody | Score |
+|---|---|
+| The natural take | 22 / 22 (100%), same place in the track |
+| Random 22-note melodies with the same rhythm | typical 24%, best 49% |
+
 Recordings and their transcriptions are not stored in this repository.
