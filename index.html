@@ -36,6 +36,9 @@
   .chip { font: 13px/1 ui-monospace, Consolas, monospace; padding: 6px 7px; border-radius: 5px;
           background: var(--accent-soft); color: var(--ink); }
   .chip.now { outline: 2px solid var(--accent); }
+  #livePanel.paused { border-color: var(--warn); border-width: 2px; }
+  #livePanel.paused #liveTitle { color: var(--warn); }
+  .chip.practice { background: transparent; border: 1px solid var(--line); color: var(--muted); }
   button.chip { border: 0; cursor: pointer; }
   button.chip:hover { outline: 2px solid var(--accent); }
   .chip.slip { outline: 2px dashed var(--warn); outline-offset: -2px; }
@@ -77,10 +80,11 @@
       <kbd>A</kbd>–<kbd>K</kbd> are white keys from C, <kbd>W E T Y U</kbd> are black keys, <kbd>Z</kbd>/<kbd>X</kbd> shift the octave.</p>
   </section>
 
-  <section class="panel">
-    <h2>Playing now</h2>
+  <section class="panel" id="livePanel">
+    <div class="take-head"><h2 style="margin:0" id="liveTitle">Playing now</h2>
+      <button class="small" id="pauseBtn">⏸ Pause recording <kbd>Space</kbd></button></div>
     <div class="live" id="live"><span class="empty">Waiting for notes…</span></div>
-    <p class="hint" style="margin:8px 0 0">A pause of <span id="gapLabel">3</span> seconds ends the take.
+    <p class="hint" style="margin:8px 0 0" id="liveHint">A pause of <span id="gapLabel">3</span> seconds ends the take.
       <button class="small" id="endNow">End take now</button></p>
   </section>
 
@@ -178,9 +182,27 @@ function stopTone(v) {
 }
 
 // ---------- capture ----------
+let paused = false;
+let practice = [];             // notes played while paused: shown, never saved
+function setPaused(p) {
+  paused = p;
+  if (paused) {
+    const dropped = current.length;
+    clearTimeout(gapTimer); current = []; held.clear(); practice = [];
+    if (dropped) toast("Paused. The unfinished take was thrown away.");
+  } else practice = [];
+  $("livePanel").classList.toggle("paused", paused);
+  $("liveTitle").textContent = paused ? "Paused: play freely, nothing is saved" : "Playing now";
+  $("pauseBtn").innerHTML = paused ? "▶ Resume recording <kbd>Space</kbd>" : "⏸ Pause recording <kbd>Space</kbd>";
+  $("liveHint").style.visibility = paused ? "hidden" : "";
+  renderLive();
+}
+$("pauseBtn").addEventListener("click", e => { setPaused(!paused); e.currentTarget.blur(); });
+
 function noteOn(m, vel) {
   const t = performance.now();
   if ($("soundToggle").checked) { if (voices.has(m)) stopTone(voices.get(m)); voices.set(m, startTone(m, vel)); }
+  if (paused) { practice.push({ m, t }); if (practice.length > 40) practice.shift(); renderLive(); return; }
   const n = { m, t, d: null };
   current.push(n); held.set(m, n);
   clearTimeout(gapTimer);
@@ -190,6 +212,7 @@ function noteOff(m) {
   if (voices.has(m)) { stopTone(voices.get(m)); voices.delete(m); }
   const n = held.get(m);
   if (n) { n.d = performance.now() - n.t; held.delete(m); }
+  if (paused) return;
   if (held.size === 0 && current.length) { clearTimeout(gapTimer); gapTimer = setTimeout(endTake, GAP_MS); }
   renderLive();
 }
@@ -253,6 +276,7 @@ let octave = 60;
 const down = new Set();
 document.addEventListener("keydown", e => {
   if (e.target.closest("input, textarea, select, [contenteditable]") || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.code === "Space") { e.preventDefault(); setPaused(!paused); return; }
   const k = e.key.toLowerCase();
   if (k === "z") { octave = Math.max(24, octave - 12); toast("Octave: C" + (octave / 12 - 1)); return; }
   if (k === "x") { octave = Math.min(96, octave + 12); toast("Octave: C" + (octave / 12 - 1)); return; }
@@ -394,6 +418,12 @@ function renderTake(el, tk) {
   if (pre) pre.textContent = describe(tk);
 }
 function renderLive() {
+  if (paused) {
+    $("live").innerHTML = practice.length
+      ? practice.map(n => `<span class="chip practice">${noteName(n.m)}</span>`).join("")
+      : '<span class="empty">Play around as much as you like. Press Space or Resume when you\'re ready to record.</span>';
+    return;
+  }
   $("live").innerHTML = current.length
     ? chipsHTML([...current].sort((a, b) => a.t - b.t), true)
     : '<span class="empty">Waiting for notes…</span>';
