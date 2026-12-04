@@ -248,7 +248,7 @@ const KEYMAP = { a:0, w:1, s:2, e:3, d:4, f:5, t:6, g:7, y:8, h:9, u:10, j:11, k
 let octave = 60;
 const down = new Set();
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "TEXTAREA" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]") || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === "z") { octave = Math.max(24, octave - 12); toast("Octave: C" + (octave / 12 - 1)); return; }
   if (k === "x") { octave = Math.min(96, octave + 12); toast("Octave: C" + (octave / 12 - 1)); return; }
